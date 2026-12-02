@@ -1,7 +1,8 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOOLS } from './tool_schemas.mjs';
+import { APP_RESOURCES, APP_RESOURCE_MIME, APP_RESOURCE_URI, TOOLS } from './tool_schemas.mjs';
 import {
   ALLOWED_ANNOTATION_TYPES,
   MARKUP_ANNOTATION_TYPES,
@@ -15,8 +16,49 @@ import {
   listPdfComments,
   modifyPdfComment,
 } from '../sidecars/panel/pdf_annotations.mjs';
+import {
+  findWorkspacePdfs,
+  resolveTargetPdf,
+  resolveWorkspaceRoot,
+} from '../sidecars/panel/main.mjs';
+import {
+  MAX_HOST_FILE_BYTES,
+  readWorkspacePdfChunk,
+  resolveWorkspacePdf,
+  saveWorkspaceAnnotations,
+} from './workspace_resolver.mjs';
 
 const PROTOCOL_VERSION = '2024-11-05';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT_DIR = path.resolve(__dirname, '..');
+const DEFAULT_VIEWER_HTML_PATH = path.join(PLUGIN_ROOT_DIR, 'dist', 'viewer.html');
+
+/**
+ * Loads the bundled single-file MCP App HTML document (`dist/viewer.html` or `PDF_REVIEWER_APP_HTML`),
+ * validating that it exists, is non-empty, and stays strictly under the 10 MiB MCP App resource cap.
+ * @returns {string}
+ */
+export function loadViewerAppHtml() {
+  const candidatePath = process.env.PDF_REVIEWER_APP_HTML
+    ? path.resolve(process.env.PDF_REVIEWER_APP_HTML)
+    : DEFAULT_VIEWER_HTML_PATH;
+
+  if (!existsSync(candidatePath)) {
+    throw new Error(
+      `CRITICAL: MCP App bundle not found at '${candidatePath}'. Run 'npm run build' to generate dist/viewer.html.`
+    );
+  }
+  const stat = statSync(candidatePath);
+  if (stat.size <= 0) {
+    throw new Error(`CRITICAL: MCP App bundle at '${candidatePath}' is empty`);
+  }
+  if (stat.size > MAX_HOST_FILE_BYTES) {
+    throw new Error(
+      `CRITICAL: MCP App bundle (${stat.size} bytes) exceeds 10 MiB limit (${MAX_HOST_FILE_BYTES} bytes)`
+    );
+  }
+  return readFileSync(candidatePath, 'utf8');
+}
 
 /**
  * Sends a single JSON-RPC response or notification to stdout.
@@ -25,6 +67,19 @@ const PROTOCOL_VERSION = '2024-11-05';
  */
 function sendLine(payload) {
   process.stdout.write(JSON.stringify(payload) + '\n');
+}
+
+/**
+ * Normalizes tool names across direct calls, `mcp_pdf_annotations_*`, and plugin-namespaced calls.
+ * @param {string} rawName
+ * @returns {string}
+ */
+function normalizeToolName(rawName) {
+  return rawName
+    .replace(/^pdf[-_]reviewer_pdf_annotations_/, '')
+    .replace(/^pdf[-_]preview_pdf_annotations_/, '')
+    .replace(/^mcp_/, '')
+    .replace(/^pdf_annotations_/, '');
 }
 
 /**
@@ -41,7 +96,82 @@ export async function executeToolCall(name, args = {}) {
     throw new Error('CRITICAL: Tool arguments must be an object');
   }
 
-  const normalized = name.replace(/^mcp_/, '').replace(/^pdf_annotations_/, '');
+  const normalized = normalizeToolName(name);
+
+  if (normalized === 'view_pdf_file') {
+    const fileObj = args.file && typeof args.file === 'object' ? args.file : null;
+    const fileName = typeof fileObj?.name === 'string' ? fileObj.name : null;
+    const resourceUri = typeof fileObj?.resourceUri === 'string' ? fileObj.resourceUri : null;
+    return JSON.stringify(
+      {
+        surface: 'file',
+        file: fileObj ? { name: fileName, resourceUri } : null,
+        message: fileName
+          ? `Opened ${fileName} in PDF Reviewer.`
+          : 'PDF Reviewer ready for .pdf file handle.',
+      },
+      null,
+      2
+    );
+  }
+
+  if (normalized === 'open_pdf_reviewer') {
+    const wsRoot = resolveWorkspaceRoot(args, process.cwd());
+    const initialPage = args.page !== undefined && args.page !== null ? Number(args.page) : null;
+    if (initialPage !== null && (!Number.isInteger(initialPage) || initialPage < 1)) {
+      throw new Error("CRITICAL: 'page' must be a positive integer when provided");
+    }
+
+    let resolved = null;
+    if (typeof args.pdfPath === 'string' && args.pdfPath.trim()) {
+      resolved = await resolveWorkspacePdf({ ...args, workspacePath: wsRoot }, wsRoot);
+      if (!resolved.matched) {
+        throw new Error(`CRITICAL: PDF '${args.pdfPath}' was not found inside workspace '${wsRoot}'`);
+      }
+    } else if (existsSync(wsRoot)) {
+      const target = resolveTargetPdf(wsRoot, undefined);
+      if (target) {
+        resolved = await resolveWorkspacePdf({ pdfPath: target.path, workspacePath: wsRoot }, wsRoot);
+      }
+    }
+
+    const pdfs = existsSync(wsRoot) ? findWorkspacePdfs(wsRoot) : [];
+    return JSON.stringify(
+      {
+        surface: 'aux_pane',
+        workspace: wsRoot,
+        initialPage,
+        target: resolved && resolved.matched ? resolved : null,
+        workspacePdfs: pdfs,
+        message: resolved?.matched
+          ? `Opened ${resolved.displayPath || resolved.fileName} in PDF Reviewer side panel (${resolved.annotations?.length || 0} annotations).`
+          : `Opened PDF Reviewer side panel (${pdfs.length} workspace PDFs detected).`,
+      },
+      null,
+      2
+    );
+  }
+
+  if (normalized === 'resolve_workspace_pdf') {
+    const res = await resolveWorkspacePdf(args, process.cwd());
+    return JSON.stringify(res, null, 2);
+  }
+
+  if (normalized === 'save_annotations') {
+    const res = await saveWorkspaceAnnotations(args, process.cwd());
+    return JSON.stringify(res, null, 2);
+  }
+
+  if (normalized === 'list_workspace_pdfs') {
+    const ws = resolveWorkspaceRoot(args, process.cwd());
+    const pdfs = existsSync(ws) ? findWorkspacePdfs(ws) : [];
+    return JSON.stringify({ workspace: ws, pdfs }, null, 2);
+  }
+
+  if (normalized === 'read_pdf_chunk') {
+    const res = readWorkspacePdfChunk(args, process.cwd());
+    return JSON.stringify(res, null, 2);
+  }
 
   if (normalized === 'list') {
     const { pdfPath, page, type } = args;
@@ -242,6 +372,24 @@ export async function executeToolCall(name, args = {}) {
 }
 
 /**
+ * Converts a serialized JSON tool output into an MCP Apps-compatible `structuredContent` plain object.
+ * @param {string} resultText
+ * @returns {Record<string, unknown> | undefined}
+ */
+function buildStructuredContent(resultText) {
+  try {
+    const parsed = JSON.parse(resultText);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    if (Array.isArray(parsed)) {
+      return { annotations: parsed };
+    }
+  } catch {}
+  return undefined;
+}
+
+/**
  * Handles incoming JSON-RPC 2.0 messages.
  * @param {Record<string, unknown>} msg
  * @param {(res: Record<string, unknown>) => void} [customSender]
@@ -258,7 +406,7 @@ export async function handleMessage(msg, customSender = sendLine) {
 
   const { id, method, params } = msg;
 
-  if (method === 'notifications/initialized') {
+  if (typeof method === 'string' && method.startsWith('notifications/')) {
     return;
   }
 
@@ -267,20 +415,82 @@ export async function handleMessage(msg, customSender = sendLine) {
   }
 
   if (method === 'initialize') {
+    const requestedVersion = typeof params?.protocolVersion === 'string' ? params.protocolVersion : null;
+    const negotiatedVersion =
+      requestedVersion === '2025-03-26' || requestedVersion === '2025-06-18'
+        ? requestedVersion
+        : PROTOCOL_VERSION;
+
     return customSender({
       jsonrpc: '2.0',
       id,
       result: {
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersion: negotiatedVersion,
         capabilities: {
           tools: { listChanged: false },
+          resources: { subscribe: false, listChanged: false },
         },
         serverInfo: {
           name: 'pdf-annotations-mcp',
-          version: '1.0.0',
+          version: '2.0.0',
         },
       },
     });
+  }
+
+  if (method === 'resources/list') {
+    return customSender({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        resources: APP_RESOURCES,
+      },
+    });
+  }
+
+  if (method === 'resources/read') {
+    const uri = params?.uri;
+    if (!uri || typeof uri !== 'string') {
+      return customSender({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32602, message: "Invalid params: 'uri' is required" },
+      });
+    }
+    if (uri !== APP_RESOURCE_URI) {
+      return customSender({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32002, message: `Resource not found: ${uri}` },
+      });
+    }
+    try {
+      const html = loadViewerAppHtml();
+      return customSender({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [
+            {
+              uri: APP_RESOURCE_URI,
+              mimeType: APP_RESOURCE_MIME,
+              text: html,
+              _meta: {
+                ui: {
+                  prefersBorder: false,
+                },
+              },
+            },
+          ],
+        },
+      });
+    } catch (err) {
+      return customSender({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32603, message: err.message },
+      });
+    }
   }
 
   if (method === 'tools/list') {
@@ -295,12 +505,17 @@ export async function handleMessage(msg, customSender = sendLine) {
     const { name, arguments: args = {} } = params || {};
     try {
       const resultText = await executeToolCall(name, args);
+      const structuredContent = buildStructuredContent(resultText);
+      const resultPayload = {
+        content: [{ type: 'text', text: resultText }],
+      };
+      if (structuredContent !== undefined) {
+        resultPayload.structuredContent = structuredContent;
+      }
       return customSender({
         jsonrpc: '2.0',
         id,
-        result: {
-          content: [{ type: 'text', text: resultText }],
-        },
+        result: resultPayload,
       });
     } catch (err) {
       return customSender({
