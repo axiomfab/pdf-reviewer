@@ -82,7 +82,7 @@ header {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 120px;
 }
 
 .header-right {
@@ -100,27 +100,31 @@ header {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
-@media (min-width: 540px) {
+@container (min-width: 760px) {
   header { flex-wrap: nowrap; justify-content: space-between; }
   .header-left { order: 1; flex: 0 1 auto; }
-  .header-center { order: 2; width: auto; flex: 0 1 auto; }
+  .header-center { order: 2; width: auto; flex: 0 0 auto; }
   .header-right { order: 3; margin-left: 0; }
 }
 
-@container (min-width: 540px) {
-  header { flex-wrap: nowrap; justify-content: space-between; }
-  .header-left { order: 1; flex: 0 1 auto; }
-  .header-center { order: 2; width: auto; flex: 0 1 auto; }
-  .header-right { order: 3; margin-left: 0; }
+@supports not (container-type: inline-size) {
+  @media (min-width: 760px) {
+    header { flex-wrap: nowrap; justify-content: space-between; }
+    .header-left { order: 1; flex: 0 1 auto; }
+    .header-center { order: 2; width: auto; flex: 0 0 auto; }
+    .header-right { order: 3; margin-left: 0; }
+  }
 }
 
 /* Custom Document Picker */
 .pdf-picker {
   position: relative;
-  max-width: 100%;
+  max-width: min(220px, 100%);
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .pdf-picker-trigger {
@@ -128,8 +132,8 @@ header {
   align-items: center;
   gap: 6px;
   height: 28px;
-  max-width: 220px;
-  min-width: 84px;
+  max-width: 100%;
+  min-width: 0;
   padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--border);
@@ -181,6 +185,9 @@ header {
   align-items: center;
   gap: 5px;
   height: 24px;
+  max-width: 120px;
+  min-width: 0;
+  flex: 0 1 auto;
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -194,11 +201,18 @@ header {
   color: var(--text-main);
   border-color: var(--accent);
 }
+#tex-companion-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
 .tex-chip-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
   background: #10b981;
+  flex-shrink: 0;
 }
 
 /* Git Worktree Inline Badge */
@@ -516,9 +530,11 @@ button:disabled {
 .apply-latex-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  width: 26px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0;
   border-radius: 6px;
   border: 1px solid rgba(16, 185, 129, 0.4);
   background: var(--success-bg);
@@ -527,6 +543,9 @@ button:disabled {
   font-weight: 600;
   white-space: nowrap;
 }
+.apply-latex-btn span {
+  display: none;
+}
 .apply-latex-btn svg {
   width: 12px;
   height: 12px;
@@ -534,6 +553,28 @@ button:disabled {
 }
 .apply-latex-btn:hover {
   background: rgba(16, 185, 129, 0.25);
+}
+
+@container (min-width: 900px) {
+  .apply-latex-btn {
+    width: auto;
+    padding: 0 8px;
+  }
+  .apply-latex-btn span {
+    display: inline;
+  }
+}
+
+@supports not (container-type: inline-size) {
+  @media (min-width: 900px) {
+    .apply-latex-btn {
+      width: auto;
+      padding: 0 8px;
+    }
+    .apply-latex-btn span {
+      display: inline;
+    }
+  }
 }
 
 /* Status & Context Pill Bars */

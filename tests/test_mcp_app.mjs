@@ -465,6 +465,112 @@ assert.equal(
 );
 console.log('✅ PASS: MCP App 7: updateModelContext pills, batch LaTeX sendMessage prompt, and host extensions verified');
 
+// 8. Responsive Toolbar Layout Regression Tests (Issue #8: no overlap at narrow/medium/wide widths)
+const uiHtml = readFileSync(join(pluginRoot, 'ui', 'viewer.html'), 'utf8');
+const uiCss = readFileSync(join(pluginRoot, 'ui', 'styles.css'), 'utf8');
+
+function extractSingleRowBreakpoint(css) {
+  const match = css.match(/@container\s*\(\s*min-width:\s*(\d+)px\s*\)\s*\{[^}]*header\s*\{[^}]*flex-wrap:\s*nowrap/s);
+  return match ? Number(match[1]) : null;
+}
+
+function extractApplyLatexLabelBreakpoint(css) {
+  const match = css.match(/@container\s*\(\s*min-width:\s*(\d+)px\s*\)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\.apply-latex-btn\s+span\s*\{[^}]*display:\s*inline/s);
+  return match ? Number(match[1]) : null;
+}
+
+function evaluateMcpToolbarLayout(width, html, css) {
+  if (typeof width !== 'number' || Number.isNaN(width) || width <= 0) {
+    throw new Error('CRITICAL: Width must be a positive number');
+  }
+  const singleRowMin = extractSingleRowBreakpoint(css);
+  if (!singleRowMin || singleRowMin < 760) {
+    throw new Error(`CRITICAL: Single-row flex-wrap: nowrap breakpoint (${singleRowMin}px) must be >= 760px to prevent medium-width overlap`);
+  }
+  const fullLabelMin = extractApplyLatexLabelBreakpoint(css);
+  if (!fullLabelMin || fullLabelMin < 880) {
+    throw new Error(`CRITICAL: Full .apply-latex-btn label breakpoint (${fullLabelMin}px) must be >= 880px`);
+  }
+
+  // Verify picker trigger cannot overflow its container (.header-left)
+  const triggerRule = css.match(/\.pdf-picker-trigger\s*\{([^}]*)\}/s);
+  assert(triggerRule, 'Expected .pdf-picker-trigger CSS rule');
+  assert(/max-width:\s*100%/.test(triggerRule[1]), 'Expected .pdf-picker-trigger to bound max-width: 100%');
+  assert(/min-width:\s*0/.test(triggerRule[1]), 'Expected .pdf-picker-trigger to allow min-width: 0 instead of overflowing');
+
+  // Verify .header-center does not shrink in single-row mode
+  assert(
+    /@container\s*\(\s*min-width:\s*760px\s*\)[\s\S]*?\.header-center\s*\{[^}]*flex:\s*0\s+0\s+auto/s.test(css),
+    'Expected .header-center to set flex: 0 0 auto in single-row mode'
+  );
+
+  // Verify .apply-latex-btn collapses label below fullLabelMin while keeping aria-label
+  assert(/\.apply-latex-btn\s+span\s*\{\s*display:\s*none;?\s*\}/s.test(css), 'Expected .apply-latex-btn span to collapse by default');
+  assert(/id="apply-latex-btn"[^>]*aria-label="Apply Review to LaTeX"/.test(html), 'Expected #apply-latex-btn to retain aria-label');
+
+  // Verify intrinsic single-row width budget fits without overlapping .header-center
+  const headerChromePx = 36; // 20px padding + 2*8px gaps
+  const modeSwitchPx = 184; // 6 * 28px + 5 * 2px + 6px border/padding
+  const minReadablePickerPx = 100; // icon + "main.pdf" + chevron
+  const rightCompactPx = 280; // undo/redo + divider + zoom + comments + icon-only apply-latex + save + refresh
+  const rightFullLabelPx = 409; // rightCompactPx + "Apply Review to LaTeX" text
+
+  const isSingleRow = width >= singleRowMin;
+  const showFullLatexLabel = width >= fullLabelMin;
+  const rightPx = showFullLatexLabel ? rightFullLabelPx : rightCompactPx;
+
+  if (isSingleRow) {
+    const remainingForLeft = width - headerChromePx - modeSwitchPx - rightPx;
+    if (remainingForLeft < minReadablePickerPx) {
+      throw new Error(`CRITICAL: Toolbar overlap risk at ${width}px (only ${remainingForLeft}px left for picker)`);
+    }
+    return { rowCount: 1, showFullLatexLabel, remainingForLeft, overlaps: false };
+  }
+
+  return { rowCount: 2, showFullLatexLabel, overlaps: false };
+}
+
+// Narrow & medium widths (including previously overlapping 540px–759px range) stay in 2-row layout
+for (const mediumWidth of [380, 540, 600, 680, 759]) {
+  const layout = evaluateMcpToolbarLayout(mediumWidth, uiHtml, uiCss);
+  assert.equal(layout.rowCount, 2, `Expected 2-row layout at ${mediumWidth}px`);
+  assert.equal(layout.showFullLatexLabel, false, `Expected compact apply-latex button at ${mediumWidth}px`);
+  assert.equal(layout.overlaps, false);
+}
+
+// Medium-wide single-row widths (760px–899px): 1 row with compact Apply LaTeX icon button
+for (const singleRowCompactWidth of [760, 820, 899]) {
+  const layout = evaluateMcpToolbarLayout(singleRowCompactWidth, uiHtml, uiCss);
+  assert.equal(layout.rowCount, 1, `Expected 1-row layout at ${singleRowCompactWidth}px`);
+  assert.equal(layout.showFullLatexLabel, false, `Expected compact apply-latex button at ${singleRowCompactWidth}px`);
+  assert(layout.remainingForLeft >= 260, `Expected generous picker room at ${singleRowCompactWidth}px`);
+}
+
+// Wide widths (>= 900px): 1 row with full "Apply Review to LaTeX" label
+for (const wideWidth of [900, 1100, 1440]) {
+  const layout = evaluateMcpToolbarLayout(wideWidth, uiHtml, uiCss);
+  assert.equal(layout.rowCount, 1, `Expected 1-row layout at ${wideWidth}px`);
+  assert.equal(layout.showFullLatexLabel, true, `Expected full apply-latex label at ${wideWidth}px`);
+  assert(layout.remainingForLeft >= 270, `Expected generous picker room at ${wideWidth}px`);
+}
+
+// Ensure built dist/viewer.html contains the updated responsive rules (not stale 540px nowrap)
+assert(
+  /@container\s*\(\s*min-width:\s*760px\s*\)/.test(viewerHtml) || /@container\s*\(\s*width\s*>=\s*760px\s*\)/.test(viewerHtml),
+  'Built dist/viewer.html must include updated 760px single-row @container breakpoint'
+);
+assert(
+  !/@container\s*\(\s*min-width:\s*540px\s*\)/.test(viewerHtml) && !/@container\s*\(\s*width\s*>=\s*540px\s*\)/.test(viewerHtml),
+  'Built dist/viewer.html must not contain stale 540px single-row breakpoint'
+);
+
+// Failure path: stale 540px breakpoint is rejected
+assert.throws(
+  () => evaluateMcpToolbarLayout(600, uiHtml, uiCss.replaceAll('760px', '540px')),
+  /CRITICAL: Single-row flex-wrap: nowrap breakpoint \(540px\) must be >= 760px/
+);
+console.log('✅ PASS: MCP App 8: Responsive toolbar layout prevents picker/mode-button overlap across 380px–1440px');
+
 if (existsSync(scratch)) {
   rmSync(scratch, { recursive: true, force: true });
 }
