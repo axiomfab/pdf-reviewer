@@ -2,7 +2,7 @@
   "mcpServers": {
     "pdf_annotations": {
       "command": "node",
-      "args": ["./src/mcp_server.mjs"]
+      "args": ["${PLUGIN_ROOT}/src/mcp_server.mjs"]
     }
   }
 }

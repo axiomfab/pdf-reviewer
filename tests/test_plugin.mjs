@@ -1358,6 +1358,7 @@ console.log('✅ PASS: Happy Path 27: Icon-only SVG toolbar and custom inline-ba
 
 await import('./test_markup_annotations.mjs');
 await import('./test_a11y.mjs');
+await import('./test_mcp_app.mjs');
 
 // Clean up test scratch fixture
 import { rmSync, unlinkSync } from 'node:fs';

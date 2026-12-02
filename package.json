@@ -4,6 +4,7 @@
   "description": "Live PDF reviewer & annotator plugin for Antigravity 2.0 with auto hot-reloading and MCP tools",
   "type": "module",
   "scripts": {
+    "build": "vite build",
     "test": "node tests/test_plugin.mjs"
   },
   "repository": {
@@ -21,5 +22,13 @@
   "license": "MIT",
   "dependencies": {
     "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/core": "^2.4.0",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4",
+    "zod": "^4.6.7"
   }
 }

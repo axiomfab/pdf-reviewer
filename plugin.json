@@ -2,7 +2,7 @@
   "name": "pdf-reviewer",
   "displayName": "PDF Reviewer & Annotator",
   "version": "1.2.0",
-  "description": "Live PDF reviewer & annotator for Antigravity 2.0 auxiliary side pane with live hot-reloading, git worktree discovery, and MCP annotations suite.",
+  "description": "Native .pdf file viewer & MCP App for Antigravity App (v2.34.0+) with companion LaTeX (.tex / SyncTeX) mapping, side-panel hot-reloading, git worktree discovery, and ISO 32000 PDF annotations.",
   "author": {
     "name": "axiomfab",
     "url": "https://github.com/axiomfab"
@@ -15,7 +15,7 @@
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open the compiled paper in PDF Reviewer",
-    "List all PDF annotations and comments",
-    "Recompile document and review PDF"
+    "List all PDF annotations and apply review edits to LaTeX",
+    "Recompile document and review PDF annotations"
   ]
 }
