@@ -11,7 +11,6 @@ import {
   unwrapToolResult,
 } from './file_loader.js';
 import {
-  formatBatchLatexPatchPrompt,
   formatSelectionContextMarkdown,
   openWorkspaceFileInAuxPane,
   writeAnnotatedPdfToHostResource,
@@ -19,8 +18,6 @@ import {
 
 const MARKUP_TYPES = new Set(['highlight', 'underline', 'strikethrough', 'strike']);
 const TEXT_SPAN_TYPES = new Set(['text', 'highlight', 'underline', 'strikethrough', 'strike']);
-const BRANCH_ICON_SVG =
-  '<svg class="wt-branch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>';
 
 class RenderCoordinator {
   constructor() {
@@ -64,7 +61,6 @@ const state = {
   currentMode: 'text',
   pendingComment: null,
   showAllBoxes: false,
-  pickerOpen: false,
   isFitWidth: true,
   currentScale: 1.0,
   currentPdfDoc: null,
@@ -73,12 +69,6 @@ const state = {
 };
 
 // DOM References
-const pdfPicker = document.getElementById('pdf-picker');
-const pdfPickerTrigger = document.getElementById('pdf-picker-trigger');
-const pdfPickerFilename = document.getElementById('pdf-picker-filename');
-const pdfPickerWtBadge = document.getElementById('pdf-picker-wt-badge');
-const pdfPickerWtText = document.getElementById('pdf-picker-wt-text');
-const pdfPickerMenu = document.getElementById('pdf-picker-menu');
 const texCompanionChip = document.getElementById('tex-companion-chip');
 const texCompanionLabel = document.getElementById('tex-companion-label');
 
@@ -96,7 +86,6 @@ const zoomOutBtn = document.getElementById('zoom-out-btn');
 const zoomLevelText = document.getElementById('zoom-level');
 const commentsToggleBtn = document.getElementById('comments-toggle-btn');
 const commentsCount = document.getElementById('comments-count');
-const applyLatexBtn = document.getElementById('apply-latex-btn');
 const saveHostBtn = document.getElementById('save-host-btn');
 const refreshBtn = document.getElementById('refresh-btn');
 
@@ -185,21 +174,10 @@ function syncCapabilityGatedControls() {
   const caps = state.connected ? app.getHostCapabilities() : null;
   const ctx = state.connected ? app.getHostContext() : null;
 
-  const canMessage = Boolean(caps?.message);
   const canUpdateContext = Boolean(caps?.updateModelContext);
   const canWriteHostResource = Boolean(
     state.fileHandle?.resourceUri && ctx?.['com.google.antigravity/resources']?.write
   );
-
-  if (applyLatexBtn) {
-    applyLatexBtn.classList.toggle('hidden', !canMessage);
-    const openCount = state.loadedComments.filter((c) => (c.status || 'open') !== 'resolved').length;
-    applyLatexBtn.disabled = openCount === 0;
-    const labelSpan = applyLatexBtn.querySelector('span');
-    if (labelSpan) {
-      labelSpan.textContent = openCount > 0 ? `Apply Review to LaTeX (${openCount})` : 'Apply Review to LaTeX';
-    }
-  }
 
   if (popupAttachBtn) {
     popupAttachBtn.classList.toggle('hidden', !canUpdateContext);
@@ -273,37 +251,6 @@ if (contextPillClear) {
   contextPillClear.addEventListener('click', clearSelectionPill);
 }
 
-// Batch LaTeX Patching Trigger (app.sendMessage)
-if (applyLatexBtn) {
-  applyLatexBtn.addEventListener('click', async () => {
-    if (!state.connected || !app.getHostCapabilities()?.message) return;
-    const openCount = state.loadedComments.filter((c) => (c.status || 'open') !== 'resolved').length;
-    if (openCount === 0) return;
-    applyLatexBtn.disabled = true;
-    try {
-      const prompt = formatBatchLatexPatchPrompt({
-        pdfPath: state.currentTarget,
-        fileName: state.currentFileName || 'document.pdf',
-        companionTexFiles: state.companionTexFiles,
-        annotations: state.loadedComments,
-      });
-      const res = await app.sendMessage({
-        role: 'user',
-        content: [{ type: 'text', text: prompt }],
-      });
-      if (res?.isError) {
-        showBanner('Antigravity declined the message dispatch.');
-      } else {
-        showBanner(`Sent ${openCount} review item${openCount === 1 ? '' : 's'} to Antigravity for automated LaTeX patching.`);
-      }
-    } catch (err) {
-      showBanner(`Failed to send batch LaTeX review: ${err.message}`);
-    } finally {
-      syncCapabilityGatedControls();
-    }
-  });
-}
-
 if (saveHostBtn) {
   saveHostBtn.addEventListener('click', async () => {
     if (!state.fileHandle?.resourceUri || !state.currentTarget) return;
@@ -327,138 +274,6 @@ if (saveHostBtn) {
     } catch (err) {
       showBanner(`Save failed: ${err.message}`);
     }
-  });
-}
-
-// Picker Helpers & Accessibility
-function splitDisplayPath(pdf) {
-  const raw = String(pdf?.displayPath || pdf?.relPath || pdf?.name || '').replace(/\\/g, '/');
-  const slashIdx = raw.lastIndexOf('/');
-  if (slashIdx === -1) return { dir: '', name: raw };
-  return { dir: raw.slice(0, slashIdx + 1), name: raw.slice(slashIdx + 1) };
-}
-
-function formatShortWorktreeLabel(worktree) {
-  if (!worktree || typeof worktree !== 'string') return '';
-  return worktree.replace(/^(feat|feature|fix|chore|docs|refactor)\//i, '');
-}
-
-function buildPickerTriggerLabel(pdf) {
-  if (!pdf) return 'No PDFs detected in workspace';
-  const { dir, name } = splitDisplayPath(pdf);
-  const fullPath = `${dir}${name}`;
-  return pdf.worktree ? `${fullPath}, git worktree ${pdf.worktree}` : fullPath;
-}
-
-function buildPickerOptionLabel(pdf, sizeKb) {
-  const { dir, name } = splitDisplayPath(pdf);
-  const fullPath = `${dir}${name}`;
-  const sizePart = sizeKb || `${Math.max(1, Math.round((pdf?.size || 0) / 1024))} KB`;
-  return pdf?.worktree
-    ? `${fullPath}, git worktree ${pdf.worktree}, ${sizePart}`
-    : `${fullPath}, ${sizePart}`;
-}
-
-function getPickerOptions() {
-  return pdfPickerMenu ? Array.from(pdfPickerMenu.querySelectorAll('.pdf-picker-option')) : [];
-}
-
-function focusPickerOption(index) {
-  const options = getPickerOptions();
-  if (!options.length) return;
-  const wrapped = ((index % options.length) + options.length) % options.length;
-  options[wrapped].focus();
-}
-
-function setPickerOpen(open, { returnFocus = false, focusTarget = null } = {}) {
-  state.pickerOpen = Boolean(open);
-  if (pdfPickerMenu) pdfPickerMenu.classList.toggle('hidden', !state.pickerOpen);
-  if (pdfPickerTrigger) pdfPickerTrigger.setAttribute('aria-expanded', state.pickerOpen ? 'true' : 'false');
-  if (state.pickerOpen && focusTarget) {
-    const options = getPickerOptions();
-    if (options.length) {
-      if (focusTarget === 'first') options[0].focus();
-      else if (focusTarget === 'last') options[options.length - 1].focus();
-      else if (focusTarget === 'selected') {
-        const selectedIdx = options.findIndex((opt) => opt.getAttribute('aria-selected') === 'true');
-        options[selectedIdx >= 0 ? selectedIdx : 0].focus();
-      }
-    }
-  } else if (!state.pickerOpen && returnFocus && pdfPickerTrigger) {
-    pdfPickerTrigger.focus();
-  }
-}
-
-function updatePickerTrigger(pdf) {
-  if (!pdfPickerFilename || !pdfPickerWtBadge || !pdfPickerWtText) return;
-  if (!pdf) {
-    pdfPickerFilename.textContent = state.currentFileName || 'No PDFs found';
-    pdfPickerWtBadge.classList.add('hidden');
-    pdfPickerWtBadge.title = '';
-    if (pdfPickerTrigger) {
-      const fallbackLabel = state.currentFileName || buildPickerTriggerLabel(null);
-      pdfPickerTrigger.title = fallbackLabel;
-      pdfPickerTrigger.setAttribute('aria-label', fallbackLabel);
-    }
-    return;
-  }
-  const { dir, name } = splitDisplayPath(pdf);
-  pdfPickerFilename.textContent = name;
-  if (pdf.worktree) {
-    pdfPickerWtBadge.classList.remove('hidden');
-    pdfPickerWtText.textContent = formatShortWorktreeLabel(pdf.worktree);
-    pdfPickerWtBadge.title = `Git worktree: ${pdf.worktree}`;
-    if (pdfPickerTrigger) {
-      pdfPickerTrigger.title = `${dir}${name} · worktree: ${pdf.worktree}`;
-      pdfPickerTrigger.setAttribute('aria-label', buildPickerTriggerLabel(pdf));
-    }
-  } else {
-    pdfPickerWtBadge.classList.add('hidden');
-    pdfPickerWtText.textContent = '';
-    pdfPickerWtBadge.title = '';
-    if (pdfPickerTrigger) {
-      pdfPickerTrigger.title = `${dir}${name}`;
-      pdfPickerTrigger.setAttribute('aria-label', buildPickerTriggerLabel(pdf));
-    }
-  }
-}
-
-function renderPickerMenu() {
-  if (!pdfPickerMenu) return;
-  if (!state.availablePdfs.length) {
-    pdfPickerMenu.innerHTML = '<div class="pdf-picker-empty">No workspace PDFs detected</div>';
-    return;
-  }
-  pdfPickerMenu.innerHTML = '';
-  state.availablePdfs.forEach((pdf) => {
-    const isSelected = pdf.path === state.currentTarget;
-    const { dir, name } = splitDisplayPath(pdf);
-    const sizeKb = `${Math.max(1, Math.round((pdf.size || 0) / 1024))} KB`;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `pdf-picker-option${isSelected ? ' selected' : ''}`;
-    btn.setAttribute('role', 'option');
-    btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-    btn.setAttribute('aria-label', buildPickerOptionLabel(pdf, sizeKb));
-    btn.title = pdf.worktree ? `${dir}${name} (${pdf.worktree})` : `${dir}${name}`;
-    const badgeHtml = pdf.worktree
-      ? `<span class="wt-badge" title="Git worktree: ${escapeHtml(pdf.worktree)}">${BRANCH_ICON_SVG}<span class="sr-only">git worktree </span><span class="wt-badge-text">${escapeHtml(pdf.worktree)}</span></span>`
-      : '';
-    btn.innerHTML = `
-      <span class="pdf-option-left">
-        <span class="pdf-option-dot"></span>
-        <span class="pdf-option-path">${dir ? `<span class="pdf-option-dir">${escapeHtml(dir)}</span>` : ''}<span class="pdf-option-name">${escapeHtml(name)}</span></span>
-        ${badgeHtml}
-      </span>
-      <span class="pdf-option-size">${escapeHtml(sizeKb)}</span>
-    `;
-    btn.addEventListener('click', async () => {
-      setPickerOpen(false, { returnFocus: true });
-      if (pdf.path === state.currentTarget) return;
-      state.fileHandle = null;
-      await openWorkspacePdfByPath(pdf.path);
-    });
-    pdfPickerMenu.appendChild(btn);
   });
 }
 
@@ -722,24 +537,13 @@ function applyResolvedWorkspaceMetadata(resolved) {
     state.currentSha256 = resolved.sha256 || state.currentSha256;
     state.primaryTexPath = resolved.primaryTexPath || null;
     state.companionTexFiles = Array.isArray(resolved.companionTexFiles) ? resolved.companionTexFiles : [];
-    const matchedEntry = state.availablePdfs.find((p) => p.path === resolved.pdfPath) || {
-      path: resolved.pdfPath,
-      name: resolved.fileName,
-      displayPath: resolved.displayPath,
-      relPath: resolved.relPath,
-      worktree: resolved.worktree,
-      size: resolved.size,
-    };
-    updatePickerTrigger(matchedEntry);
   } else {
     state.currentTarget = null;
     state.primaryTexPath = null;
     state.companionTexFiles = [];
-    updatePickerTrigger(null);
   }
   state.loadedComments = Array.isArray(resolved.annotations) ? resolved.annotations : [];
   updateCompanionTexChip();
-  renderPickerMenu();
   updateCommentsToggleA11y();
   syncCapabilityGatedControls();
   renderCommentMarkersOnPages();
@@ -754,16 +558,9 @@ async function handleFileEntrypointLoad(fileHandle) {
   state.surface = 'file';
   state.fileHandle = fileHandle;
   state.currentFileName = fileHandle.name || 'document.pdf';
-  if (pdfPickerFilename) pdfPickerFilename.textContent = state.currentFileName;
 
   try {
-    const loaded = await loadPdfFromAntigravityFile(app, fileHandle, {
-      onProgress: ({ loaded: done, total }) => {
-        if (total > 0 && pdfPickerFilename) {
-          pdfPickerFilename.textContent = `${state.currentFileName} (${Math.round((done / total) * 100)}%)`;
-        }
-      },
-    });
+    const loaded = await loadPdfFromAntigravityFile(app, fileHandle);
     if (myGen !== state.loadGeneration) return;
 
     state.currentSha256 = loaded.sha256;
@@ -819,13 +616,7 @@ async function openWorkspacePdfByPath(pdfPath, initialPage = null) {
       return;
     }
     state.currentFileName = resolved.fileName;
-    const streamed = await streamWorkspacePdfChunks(app, resolved.pdfPath, {
-      onProgress: ({ loaded, total }) => {
-        if (total > 2 * 1024 * 1024 && pdfPickerFilename) {
-          pdfPickerFilename.textContent = `${resolved.fileName} (${Math.round((loaded / total) * 100)}%)`;
-        }
-      },
-    });
+    const streamed = await streamWorkspacePdfChunks(app, resolved.pdfPath);
     if (myGen !== state.loadGeneration) return;
     state.currentSha256 = streamed.sha256;
     await renderPdfBytes(streamed.bytes, initialPage);
@@ -853,8 +644,6 @@ async function refreshWorkspacePdfList(initialTarget = null, initialPage = null)
     state.availablePdfs = pdfs;
     if (!pdfs.length) {
       state.currentTarget = null;
-      updatePickerTrigger(null);
-      renderPickerMenu();
       showEmptyState(
         'No PDF Detected',
         'Compile a PDF in your workspace (e.g. via pdflatex, latexmk, or typst) or click any .pdf file in the file tree.'
@@ -1687,65 +1476,7 @@ if (refreshBtn) {
   });
 }
 
-if (pdfPickerTrigger) {
-  pdfPickerTrigger.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setPickerOpen(!state.pickerOpen);
-  });
-  pdfPickerTrigger.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (!state.pickerOpen) setPickerOpen(true, { focusTarget: 'selected' });
-      else focusPickerOption(0);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!state.pickerOpen) setPickerOpen(true, { focusTarget: 'last' });
-      else focusPickerOption(getPickerOptions().length - 1);
-    } else if (e.key === 'Home' && state.pickerOpen) {
-      e.preventDefault();
-      focusPickerOption(0);
-    } else if (e.key === 'End' && state.pickerOpen) {
-      e.preventDefault();
-      focusPickerOption(getPickerOptions().length - 1);
-    } else if (e.key === 'Escape' && state.pickerOpen) {
-      e.preventDefault();
-      setPickerOpen(false, { returnFocus: true });
-    }
-  });
-}
-
-if (pdfPickerMenu) {
-  pdfPickerMenu.addEventListener('keydown', (e) => {
-    if (!state.pickerOpen) return;
-    const options = getPickerOptions();
-    if (!options.length && e.key !== 'Escape') return;
-    const currentIdx = options.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      focusPickerOption(currentIdx === -1 ? 0 : currentIdx + 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      focusPickerOption(currentIdx === -1 ? options.length - 1 : currentIdx - 1);
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      focusPickerOption(0);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      focusPickerOption(options.length - 1);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setPickerOpen(false, { returnFocus: true });
-    } else if (e.key === 'Tab') {
-      setPickerOpen(false);
-    }
-  });
-}
-
 document.addEventListener('click', (e) => {
-  if (state.pickerOpen && pdfPicker && !pdfPicker.contains(e.target)) {
-    setPickerOpen(false);
-  }
   if (state.showAllBoxes) return;
   if (
     !e.target.closest(
@@ -1761,11 +1492,6 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.pickerOpen) {
-    e.preventDefault();
-    setPickerOpen(false, { returnFocus: true });
-    return;
-  }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();

@@ -99,7 +99,9 @@ assert(!/<script[^>]+src=/i.test(viewerHtml), 'Single-file bundle must not conta
 assert(!/<link[^>]+rel=["']stylesheet["']/i.test(viewerHtml), 'Single-file bundle must inline all CSS without external stylesheet links');
 assert(viewerHtml.includes('--color-background-primary'), 'Bundle must map Antigravity host theme CSS variables');
 assert(viewerHtml.includes('createObjectURL'), 'Bundle must inline PDF.js blob: worker creation');
-assert(viewerHtml.includes('Apply Review to LaTeX'), 'Bundle must include batch LaTeX patching trigger');
+assert(!viewerHtml.includes('Apply Review to LaTeX'), 'Bundle must not include removed Apply Review to LaTeX button');
+assert(!viewerHtml.includes('apply-latex-btn'), 'Bundle must not include removed #apply-latex-btn');
+assert(!viewerHtml.includes('pdf-picker-trigger'), 'Bundle must not include removed #pdf-picker dropdown');
 
 const missingRes = await callRpc({
   jsonrpc: '2.0',
@@ -465,17 +467,13 @@ assert.equal(
 );
 console.log('✅ PASS: MCP App 7: updateModelContext pills, batch LaTeX sendMessage prompt, and host extensions verified');
 
-// 8. Responsive Toolbar Layout Regression Tests (Issue #8: no overlap at narrow/medium/wide widths)
+// 8. Compact Single-Row Toolbar Layout Regression Tests (Issue #9: no #pdf-picker or #apply-latex-btn)
 const uiHtml = readFileSync(join(pluginRoot, 'ui', 'viewer.html'), 'utf8');
 const uiCss = readFileSync(join(pluginRoot, 'ui', 'styles.css'), 'utf8');
+const uiMainJs = readFileSync(join(pluginRoot, 'ui', 'main.js'), 'utf8');
 
 function extractSingleRowBreakpoint(css) {
   const match = css.match(/@container\s*\(\s*min-width:\s*(\d+)px\s*\)\s*\{[^}]*header\s*\{[^}]*flex-wrap:\s*nowrap/s);
-  return match ? Number(match[1]) : null;
-}
-
-function extractApplyLatexLabelBreakpoint(css) {
-  const match = css.match(/@container\s*\(\s*min-width:\s*(\d+)px\s*\)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\.apply-latex-btn\s+span\s*\{[^}]*display:\s*inline/s);
   return match ? Number(match[1]) : null;
 }
 
@@ -484,92 +482,98 @@ function evaluateMcpToolbarLayout(width, html, css) {
     throw new Error('CRITICAL: Width must be a positive number');
   }
   const singleRowMin = extractSingleRowBreakpoint(css);
-  if (!singleRowMin || singleRowMin < 760) {
-    throw new Error(`CRITICAL: Single-row flex-wrap: nowrap breakpoint (${singleRowMin}px) must be >= 760px to prevent medium-width overlap`);
-  }
-  const fullLabelMin = extractApplyLatexLabelBreakpoint(css);
-  if (!fullLabelMin || fullLabelMin < 880) {
-    throw new Error(`CRITICAL: Full .apply-latex-btn label breakpoint (${fullLabelMin}px) must be >= 880px`);
+  if (!singleRowMin || singleRowMin < 450) {
+    throw new Error(`CRITICAL: Single-row flex-wrap: nowrap breakpoint (${singleRowMin}px) must be >= 450px to prevent narrow-width overlap`);
   }
 
-  // Verify picker trigger cannot overflow its container (.header-left)
-  const triggerRule = css.match(/\.pdf-picker-trigger\s*\{([^}]*)\}/s);
-  assert(triggerRule, 'Expected .pdf-picker-trigger CSS rule');
-  assert(/max-width:\s*100%/.test(triggerRule[1]), 'Expected .pdf-picker-trigger to bound max-width: 100%');
-  assert(/min-width:\s*0/.test(triggerRule[1]), 'Expected .pdf-picker-trigger to allow min-width: 0 instead of overflowing');
+  // Verify removed controls are completely absent from HTML and CSS
+  assert(!/id="pdf-picker(?:-trigger|-menu|-filename|-wt-badge)?"/.test(html), 'Removed #pdf-picker markup must not exist in ui/viewer.html');
+  assert(!/id="apply-latex-btn"/.test(html), 'Removed #apply-latex-btn markup must not exist in ui/viewer.html');
+  assert(!/Apply Review to LaTeX/.test(html), 'Removed Apply Review to LaTeX label must not exist in ui/viewer.html');
+  assert(!/\.pdf-picker(?:-trigger|-menu|-option)?\s*\{/.test(css), 'Removed .pdf-picker CSS rules must not exist in ui/styles.css');
+  assert(!/\.apply-latex-btn\s*\{/.test(css), 'Removed .apply-latex-btn CSS rules must not exist in ui/styles.css');
 
-  // Verify .header-center does not shrink in single-row mode
-  assert(
-    /@container\s*\(\s*min-width:\s*760px\s*\)[\s\S]*?\.header-center\s*\{[^}]*flex:\s*0\s+0\s+auto/s.test(css),
-    'Expected .header-center to set flex: 0 0 auto in single-row mode'
-  );
+  // Verify required annotation mode buttons and utility controls remain intact in <header>
+  const headerMatch = html.match(/<header[\s\S]*?<\/header>/);
+  assert(headerMatch, 'Expected <header> element in ui/viewer.html');
+  const headerHtml = headerMatch[0];
+  const requiredIds = [
+    'mode-text-btn',
+    'mode-highlight-btn',
+    'mode-underline-btn',
+    'mode-strike-btn',
+    'mode-note-btn',
+    'mode-area-btn',
+    'undo-btn',
+    'redo-btn',
+    'zoom-out-btn',
+    'zoom-level',
+    'zoom-in-btn',
+    'comments-toggle-btn',
+    'save-host-btn',
+    'refresh-btn',
+  ];
+  for (const id of requiredIds) {
+    assert(headerHtml.includes(`id="${id}"`), `Expected #${id} in MCP App toolbar`);
+  }
 
-  // Verify .apply-latex-btn collapses label below fullLabelMin while keeping aria-label
-  assert(/\.apply-latex-btn\s+span\s*\{\s*display:\s*none;?\s*\}/s.test(css), 'Expected .apply-latex-btn span to collapse by default');
-  assert(/id="apply-latex-btn"[^>]*aria-label="Apply Review to LaTeX"/.test(html), 'Expected #apply-latex-btn to retain aria-label');
-
-  // Verify intrinsic single-row width budget fits without overlapping .header-center
-  const headerChromePx = 36; // 20px padding + 2*8px gaps
+  // Verify intrinsic single-row width budget fits cleanly without overlapping controls
+  const headerChromePx = 28; // 20px padding + 8px gap
   const modeSwitchPx = 184; // 6 * 28px + 5 * 2px + 6px border/padding
-  const minReadablePickerPx = 100; // icon + "main.pdf" + chevron
-  const rightCompactPx = 280; // undo/redo + divider + zoom + comments + icon-only apply-latex + save + refresh
-  const rightFullLabelPx = 409; // rightCompactPx + "Apply Review to LaTeX" text
+  const utilityControlsPx = 238; // undo/redo + divider + zoom + comments + save + refresh
+  const minRequiredPx = headerChromePx + modeSwitchPx + utilityControlsPx; // 450px
 
   const isSingleRow = width >= singleRowMin;
-  const showFullLatexLabel = width >= fullLabelMin;
-  const rightPx = showFullLatexLabel ? rightFullLabelPx : rightCompactPx;
-
   if (isSingleRow) {
-    const remainingForLeft = width - headerChromePx - modeSwitchPx - rightPx;
-    if (remainingForLeft < minReadablePickerPx) {
-      throw new Error(`CRITICAL: Toolbar overlap risk at ${width}px (only ${remainingForLeft}px left for picker)`);
+    const sparePx = width - minRequiredPx;
+    if (sparePx < 0) {
+      throw new Error(`CRITICAL: Toolbar overlap risk at ${width}px (${sparePx}px deficit)`);
     }
-    return { rowCount: 1, showFullLatexLabel, remainingForLeft, overlaps: false };
+    return { rowCount: 1, sparePx, overlaps: false };
   }
 
-  return { rowCount: 2, showFullLatexLabel, overlaps: false };
+  return { rowCount: 2, sparePx: 0, overlaps: false };
 }
 
-// Narrow & medium widths (including previously overlapping 540px–759px range) stay in 2-row layout
-for (const mediumWidth of [380, 540, 600, 680, 759]) {
-  const layout = evaluateMcpToolbarLayout(mediumWidth, uiHtml, uiCss);
-  assert.equal(layout.rowCount, 2, `Expected 2-row layout at ${mediumWidth}px`);
-  assert.equal(layout.showFullLatexLabel, false, `Expected compact apply-latex button at ${mediumWidth}px`);
+// Verify ui/main.js has no leftover #pdf-picker or #apply-latex-btn wiring
+assert(!uiMainJs.includes('pdf-picker'), 'ui/main.js must not reference removed pdf-picker elements');
+assert(!uiMainJs.includes('apply-latex-btn'), 'ui/main.js must not reference removed apply-latex-btn element');
+
+// Narrow widths (< 480px) wrap cleanly to 2 rows without overlap
+for (const narrowWidth of [360, 420, 479]) {
+  const layout = evaluateMcpToolbarLayout(narrowWidth, uiHtml, uiCss);
+  assert.equal(layout.rowCount, 2, `Expected 2-row layout at ${narrowWidth}px`);
   assert.equal(layout.overlaps, false);
 }
 
-// Medium-wide single-row widths (760px–899px): 1 row with compact Apply LaTeX icon button
-for (const singleRowCompactWidth of [760, 820, 899]) {
-  const layout = evaluateMcpToolbarLayout(singleRowCompactWidth, uiHtml, uiCss);
-  assert.equal(layout.rowCount, 1, `Expected 1-row layout at ${singleRowCompactWidth}px`);
-  assert.equal(layout.showFullLatexLabel, false, `Expected compact apply-latex button at ${singleRowCompactWidth}px`);
-  assert(layout.remainingForLeft >= 260, `Expected generous picker room at ${singleRowCompactWidth}px`);
+// Standard & wide widths (>= 480px) fit on a single compact row
+for (const singleRowWidth of [480, 540, 680, 760, 900, 1440]) {
+  const layout = evaluateMcpToolbarLayout(singleRowWidth, uiHtml, uiCss);
+  assert.equal(layout.rowCount, 1, `Expected 1-row layout at ${singleRowWidth}px`);
+  assert.equal(layout.overlaps, false);
+  assert(layout.sparePx >= 30, `Expected comfortable spacing at ${singleRowWidth}px`);
 }
 
-// Wide widths (>= 900px): 1 row with full "Apply Review to LaTeX" label
-for (const wideWidth of [900, 1100, 1440]) {
-  const layout = evaluateMcpToolbarLayout(wideWidth, uiHtml, uiCss);
-  assert.equal(layout.rowCount, 1, `Expected 1-row layout at ${wideWidth}px`);
-  assert.equal(layout.showFullLatexLabel, true, `Expected full apply-latex label at ${wideWidth}px`);
-  assert(layout.remainingForLeft >= 270, `Expected generous picker room at ${wideWidth}px`);
-}
-
-// Ensure built dist/viewer.html contains the updated responsive rules (not stale 540px nowrap)
+// Ensure built dist/viewer.html contains the updated 480px single-row rule and omits removed controls
 assert(
-  /@container\s*\(\s*min-width:\s*760px\s*\)/.test(viewerHtml) || /@container\s*\(\s*width\s*>=\s*760px\s*\)/.test(viewerHtml),
-  'Built dist/viewer.html must include updated 760px single-row @container breakpoint'
+  /@container\s*\(\s*min-width:\s*480px\s*\)/.test(viewerHtml) || /@container\s*\(\s*width\s*>=\s*480px\s*\)/.test(viewerHtml),
+  'Built dist/viewer.html must include updated 480px single-row @container breakpoint'
 );
 assert(
-  !/@container\s*\(\s*min-width:\s*540px\s*\)/.test(viewerHtml) && !/@container\s*\(\s*width\s*>=\s*540px\s*\)/.test(viewerHtml),
-  'Built dist/viewer.html must not contain stale 540px single-row breakpoint'
+  !/@container\s*\(\s*min-width:\s*760px\s*\)/.test(viewerHtml) && !/@container\s*\(\s*width\s*>=\s*760px\s*\)/.test(viewerHtml),
+  'Built dist/viewer.html must not contain stale 760px single-row breakpoint'
+);
+assert(
+  !viewerHtml.includes('pdf-picker-menu') && !viewerHtml.includes('apply-latex-btn'),
+  'Built dist/viewer.html must not contain removed #pdf-picker or #apply-latex-btn'
 );
 
-// Failure path: stale 540px breakpoint is rejected
+// Failure path: overly aggressive single-row breakpoint (< 450px) is rejected
 assert.throws(
-  () => evaluateMcpToolbarLayout(600, uiHtml, uiCss.replaceAll('760px', '540px')),
-  /CRITICAL: Single-row flex-wrap: nowrap breakpoint \(540px\) must be >= 760px/
+  () => evaluateMcpToolbarLayout(400, uiHtml, uiCss.replaceAll('480px', '360px')),
+  /CRITICAL: Single-row flex-wrap: nowrap breakpoint \(360px\) must be >= 450px/
 );
-console.log('✅ PASS: MCP App 8: Responsive toolbar layout prevents picker/mode-button overlap across 380px–1440px');
+console.log('✅ PASS: MCP App 8: Compact single-row toolbar omits #pdf-picker and #apply-latex-btn across 360px–1440px');
 
 if (existsSync(scratch)) {
   rmSync(scratch, { recursive: true, force: true });
