@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0](https://github.com/axiomfab/pdf-reviewer/compare/v1.2.0...v1.3.0) (2026-12-03)
+
+
+### Features
+
+* migrate pdf-reviewer to native MCP App (.pdf file entrypoint) ([#7](https://github.com/axiomfab/pdf-reviewer/issues/7)) ([43dde2f](https://github.com/axiomfab/pdf-reviewer/commit/43dde2fc2f4fd4192030446b5558539015f6c5ca))
+
+
+### Bug Fixes
+
+* **a11y:** add worktree screen-reader labels, aria-pressed states, and listbox keyboard nav ([#5](https://github.com/axiomfab/pdf-reviewer/issues/5)) ([f194e39](https://github.com/axiomfab/pdf-reviewer/commit/f194e394755ef8f48862d575857a0aef4f1d0f5f))
+* **ui:** prevent document picker pill from overlapping toolbar mode buttons ([#8](https://github.com/axiomfab/pdf-reviewer/issues/8)) ([e390a92](https://github.com/axiomfab/pdf-reviewer/commit/e390a92d6c291afd1081e6ab70cb38cf969b0f3c))
+* **ui:** remove file dropdown and Apply Review to LaTeX button from MCP App toolbar ([#9](https://github.com/axiomfab/pdf-reviewer/issues/9)) ([0c939c0](https://github.com/axiomfab/pdf-reviewer/commit/0c939c0cd055e58c65336ad189c5eef2e707f9c0))
+
 ## [1.2.0](https://github.com/axiomfab/pdf-reviewer/compare/v1.1.0...v1.2.0) (2026-11-23)
 
 
