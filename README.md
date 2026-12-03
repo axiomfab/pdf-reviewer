@@ -22,13 +22,13 @@
 
 ## 🚀 Features
 
-### 🖥️ 1. Native `.pdf` File Entrypoint & Side-Panel (`aux_pane`) MCP App
+### 🖥️ 1. Native `.pdf` File Entrypoint & MCP App
 Built on `@modelcontextprotocol/ext-apps` (`ui://pdf-reviewer/viewer.html`, MIME `text/html;profile=mcp-app`):
 
 * **Zero-Friction `.pdf` File Tabs (`view_pdf_file`)**: Clicking any `.pdf` file in the Antigravity App file tree streams binary PDF bytes directly through `antigravity-file://` without routing raw bytes through LLM context.
 * **Single-File CSP-Safe PDF.js Bundle**: Bundled via Vite + `vite-plugin-singlefile` with an inlined `blob:` Web Worker (and automatic in-memory fake-worker fallback) to run cleanly under `default-src 'none'`.
 * **Native Host Theme Adaptation**: Automatically inherits Antigravity light, dark, and high-contrast CSS tokens (`--color-background-*`, `--color-text-*`, `--color-border-*`, `--font-sans`).
-* **10 MiB Size-Guard & Chunked `aux_pane` Fallback (`open_pdf_reviewer`)**: For image-heavy preprints exceeding the 10 MiB `antigravity-file://` host read cap, PDF Reviewer automatically streams bounded 512 KiB chunks from the local MCP server (`read_pdf_chunk`) and supports side-by-side viewing in the Auxiliary Side Panel with live `pdflatex` / `typst watch` hot-reload and `git worktree` switching.
+* **10 MiB Size-Guard & Chunked Streaming Fallback (`open_pdf_reviewer`)**: For image-heavy preprints exceeding the 10 MiB `antigravity-file://` host read cap, PDF Reviewer automatically streams bounded 512 KiB chunks from the local MCP server (`read_pdf_chunk`) and supports agent-driven viewing via `open_pdf_reviewer` with live `pdflatex` / `typst watch` hot-reload.
 
 ### 🔗 2. Companion `.tex`, SyncTeX & `.annotations.json` Resolution
 Because `antigravity-file://` passes an opaque URI to the sandboxed iframe:
@@ -75,7 +75,7 @@ npm run build
 | :--- | :--- | :--- |
 | **`ui://pdf-reviewer/viewer.html`** | `ui://` Resource | Bundled single-file MCP App (`text/html;profile=mcp-app`) |
 | **`view_pdf_file`** | `file` entrypoint (`.pdf`) | Host-invoked native `.pdf` file tab viewer (`antigravity-file://`) |
-| **`open_pdf_reviewer`** | `aux_pane` (`model`, `app`) | Opens PDF Reviewer in the side panel with workspace/worktree picker & >10 MiB chunked streaming |
+| **`open_pdf_reviewer`** | `model`, `app` (`ui://`) | Opens PDF Reviewer programmatically for workspace PDF preview & >10 MiB chunked streaming |
 | **`mcp_pdf_annotations_list`** | `model`, `app` | List ISO 32000 annotations & markups, optionally filtered by `page` and `type` |
 | **`mcp_pdf_annotations_add`** | `model`, `app` | Embed a highlight, underline, strikethrough, sticky note, or area box into a PDF |
 | **`mcp_pdf_annotations_modify`** | `model`, `app` | Update comment text, markup style, replacement, geometry, page, or `status` |
@@ -83,7 +83,7 @@ npm run build
 | **`mcp_pdf_annotations_clear`** | `model`, `app` | Clear all annotations (or only a specific `type`) from a PDF |
 | **`resolve_workspace_pdf`** | `app` only | Resolve SHA-256 / filename / title to workspace `.pdf`, `.tex`, `.synctex.gz`, and `.annotations.json` |
 | **`save_annotations`** | `app` only | Persist annotations to `.annotations.json` and ISO 32000 PDF objects |
-| **`read_pdf_chunk`** | `app` only | Stream bounded `<= 512 KiB` binary ranges for `aux_pane` and `>10 MiB` PDFs |
+| **`read_pdf_chunk`** | `app` only | Stream bounded `<= 512 KiB` binary ranges for `open_pdf_reviewer` and `>10 MiB` PDFs |
 | **`list_workspace_pdfs`** | `app` only | Discover PDFs across the workspace and linked `git worktree` checkouts |
 
 ### Terminal CLI Fallback

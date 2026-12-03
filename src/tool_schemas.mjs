@@ -69,7 +69,7 @@ export const TOOLS = [
   {
     name: 'open_pdf_reviewer',
     title: 'PDF Reviewer',
-    description: 'Open PDF Reviewer in the Antigravity side panel (aux_pane) for live workspace PDF preview, oversized (>10 MiB) chunked viewing, git worktree switching, and interactive LaTeX review.',
+    description: 'Open PDF Reviewer for live workspace PDF preview, oversized (>10 MiB) chunked viewing, and interactive LaTeX review.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -92,14 +92,6 @@ export const TOOLS = [
       ui: {
         resourceUri: APP_RESOURCE_URI,
         visibility: ['model', 'app'],
-      },
-      'com.google.antigravity/ui': {
-        entrypoints: [
-          {
-            type: 'aux_pane',
-            title: 'PDF Reviewer',
-          },
-        ],
       },
     },
   },

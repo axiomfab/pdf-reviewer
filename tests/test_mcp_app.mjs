@@ -123,9 +123,19 @@ assert.deepEqual(fileTool._meta['com.google.antigravity/ui'].entrypoints, [
 const auxTool = TOOLS.find((t) => t.name === 'open_pdf_reviewer');
 assert(auxTool, 'Expected open_pdf_reviewer tool');
 assert.equal(auxTool._meta.ui.resourceUri, APP_RESOURCE_URI);
-assert.deepEqual(auxTool._meta['com.google.antigravity/ui'].entrypoints, [
-  { type: 'aux_pane', title: 'PDF Reviewer' },
-]);
+assert.deepEqual(auxTool._meta.ui.visibility, ['model', 'app']);
+assert.equal(
+  auxTool._meta['com.google.antigravity/ui'],
+  undefined,
+  'open_pdf_reviewer must not declare an aux_pane entrypoint'
+);
+assert.equal(
+  TOOLS.some((t) =>
+    (t._meta?.['com.google.antigravity/ui']?.entrypoints || []).some((e) => e.type === 'aux_pane')
+  ),
+  false,
+  'No tool should declare an aux_pane entrypoint'
+);
 
 for (const appOnlyName of ['resolve_workspace_pdf', 'save_annotations', 'list_workspace_pdfs', 'read_pdf_chunk']) {
   const tool = TOOLS.find((t) => t.name === appOnlyName);
@@ -133,7 +143,7 @@ for (const appOnlyName of ['resolve_workspace_pdf', 'save_annotations', 'list_wo
   assert.deepEqual(tool._meta.ui.visibility, ['app'], `${appOnlyName} must declare visibility: ["app"]`);
 }
 
-// Manual aux_pane launch passes {}
+// Model/app open_pdf_reviewer call with {} still succeeds
 const emptyAuxCall = await callRpc({
   jsonrpc: '2.0',
   id: 204,
@@ -161,7 +171,7 @@ const fileEntryCall = await callRpc({
 assert(!fileEntryCall.result.isError);
 assert.equal(fileEntryCall.result.structuredContent.surface, 'file');
 assert.equal(fileEntryCall.result.structuredContent.file.name, 'paper.pdf');
-console.log('✅ PASS: MCP App 3: Separate .pdf file entrypoint, aux_pane entrypoint, and app-only tool visibilities verified');
+console.log('✅ PASS: MCP App 3: Native .pdf file entrypoint, open_pdf_reviewer (no aux_pane menu entry), and app-only tool visibilities verified');
 
 // 4. SHA-256 Resolution, Companion .tex + .synctex.gz Discovery & Line Mapping
 const mainTexPath = join(scratch, 'paper.tex');
